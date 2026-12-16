@@ -88,10 +88,10 @@ The workflow was verified in Chrome against Atlas using a demo account.
 
 ## Code0 development experience
 
-The assessment calls for 3–5 genuine activities using the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0). Evidence is pending. Codex assisted with IssueFlow verification and fixes. Each entry below is a placeholder for a separately verified Code0 session.
+The [Frigga Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) returned the findings below in two read-only requests covering three review activities. Codex submitted the requests on the candidate's behalf and reviewed the findings against the source and tests. The candidate's own verification has yet to be recorded.
 
-| Activity | Task performed | How Code0 assisted | Independent verification | Outcome |
-| --- | --- | --- | --- | --- |
-| 1 | Pending | Pending | Pending | Pending |
-| 2 | Pending | Pending | Pending | Pending |
-| 3 | Pending | Pending | Pending | Pending |
+| Activity | How Code0 assisted | Follow-up check and outcome |
+| --- | --- | --- |
+| MongoDB startup and health | Identified the awaited database connection before the server listens and explained that a disconnected database is reported in the health response with HTTP 200. | Codex checked [startup](server/src/server.js#L14) and the [health route](server/src/app.js#L29), then ran the health tests. The endpoint reports liveness and exposes the database state for callers to inspect. |
+| Comment authorization | Identified the project owner check in `findAccessibleIssue`. | Codex checked that [comment creation calls the helper](server/src/controllers/collaborationController.js#L45) and that the [helper rejects a missing project or mismatched owner](server/src/controllers/collaborationController.js#L30). The review required no code changes. |
+| Comment activity coverage | Pointed out the HTTP 201 and single activity assertions in the first collaboration test. | Codex checked the [three assertions](server/tests/collaboration.test.js#L53), including the returned comment text. The health and collaboration suites passed all 7 tests in the follow-up run. |
