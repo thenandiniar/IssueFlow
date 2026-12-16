@@ -1,4 +1,4 @@
-﻿const { randomUUID } = require("crypto");
+﻿const { randomUUID } = require("node:crypto");
 const { z } = require("zod");
 const issueStore = require("../utils/issueStore");
 const projectStore = require("../utils/projectStore");
@@ -21,12 +21,12 @@ const updateSchema = z.object({
   dueDate: z.string().datetime().nullable().optional()
 }).strict().refine(data => Object.keys(data).length > 0);
 
-function canAccessProject(projectId, userId) {
-  const project = projectStore.findById(projectId);
+async function canAccessProject(projectId, userId) {
+  const project = await projectStore.findById(projectId);
   return project && project.owner === userId ? project : null;
 }
 
-function createIssue(req, res) {
+async function createIssue(req, res) {
   const parsed = createSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -37,7 +37,7 @@ function createIssue(req, res) {
     });
   }
 
-  const project = canAccessProject(parsed.data.projectId, req.user.id);
+  const project = await canAccessProject(parsed.data.projectId, req.user.id);
 
   if (!project) {
     return res.status(404).json({
@@ -53,22 +53,22 @@ function createIssue(req, res) {
     });
   }
 
-  const issue = {
+  const now = new Date().toISOString();
+
+  const issue = await issueStore.create({
     id: randomUUID(),
     ...parsed.data,
     project: project.id,
     reporter: req.user.id,
     status: "Open",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  };
-
-  issueStore.create(issue);
+    createdAt: now,
+    updatedAt: now
+  });
 
   return res.status(201).json({ success: true, issue });
 }
 
-function listIssues(req, res) {
+async function listIssues(req, res) {
   const { projectId } = req.query;
 
   if (!projectId) {
@@ -78,23 +78,26 @@ function listIssues(req, res) {
     });
   }
 
-  if (!canAccessProject(projectId, req.user.id)) {
+  if (typeof projectId !== "string") {
+    return res.status(400).json({ success: false, message: "Provide a single projectId" });
+  }
+
+  if (!await canAccessProject(projectId, req.user.id)) {
     return res.status(404).json({
       success: false,
       message: "Project not found"
     });
   }
 
-  return res.status(200).json({
-    success: true,
-    issues: issueStore.findByProject(projectId)
-  });
+  const issues = await issueStore.findByProject(projectId);
+
+  return res.status(200).json({ success: true, issues });
 }
 
-function getIssue(req, res) {
-  const issue = issueStore.findById(req.params.id);
+async function getIssue(req, res) {
+  const issue = await issueStore.findById(req.params.id);
 
-  if (!issue || !canAccessProject(issue.project, req.user.id)) {
+  if (!issue || !await canAccessProject(issue.project, req.user.id)) {
     return res.status(404).json({
       success: false,
       message: "Issue not found"
@@ -104,16 +107,7 @@ function getIssue(req, res) {
   return res.status(200).json({ success: true, issue });
 }
 
-function updateIssue(req, res) {
-  const issue = issueStore.findById(req.params.id);
-
-  if (!issue || !canAccessProject(issue.project, req.user.id)) {
-    return res.status(404).json({
-      success: false,
-      message: "Issue not found"
-    });
-  }
-
+async function updateIssue(req, res) {
   const parsed = updateSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -124,31 +118,46 @@ function updateIssue(req, res) {
     });
   }
 
-  if (parsed.data.assignee && !projectStore.findById(issue.project).members.includes(parsed.data.assignee)) {
-    return res.status(400).json({
-      success: false,
-      message: "Assignee must be a project member"
-    });
-  }
+  const issue = await issueStore.findById(req.params.id);
 
-  Object.assign(issue, parsed.data, {
-    updatedAt: new Date().toISOString()
-  });
-
-  return res.status(200).json({ success: true, issue });
-}
-
-function deleteIssue(req, res) {
-  const issue = issueStore.findById(req.params.id);
-
-  if (!issue || !canAccessProject(issue.project, req.user.id)) {
+  const project = issue && await canAccessProject(issue.project, req.user.id);
+  if (!project) {
     return res.status(404).json({
       success: false,
       message: "Issue not found"
     });
   }
 
-  issueStore.delete(issue.id);
+  if (parsed.data.assignee && !project.members.includes(parsed.data.assignee)) {
+    return res.status(400).json({
+      success: false,
+      message: "Assignee must be a project member"
+    });
+  }
+
+  const updatedIssue = await issueStore.update(issue.id, {
+    ...parsed.data,
+    updatedAt: new Date().toISOString()
+  });
+
+  if (!updatedIssue) {
+    return res.status(404).json({ success: false, message: "Issue not found" });
+  }
+
+  return res.status(200).json({ success: true, issue: updatedIssue });
+}
+
+async function deleteIssue(req, res) {
+  const issue = await issueStore.findById(req.params.id);
+
+  if (!issue || !await canAccessProject(issue.project, req.user.id)) {
+    return res.status(404).json({
+      success: false,
+      message: "Issue not found"
+    });
+  }
+
+  await issueStore.delete(issue.id);
 
   return res.status(200).json({
     success: true,

@@ -65,9 +65,10 @@ export interface Comment {
 export interface Activity {
   id: string;
   project: string;
-  issue: string;
-  user: string;
+  issue: string | null;
+  actor: string;
   action: string;
+  details: string;
   createdAt: string;
 }
 

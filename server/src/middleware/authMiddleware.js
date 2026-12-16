@@ -1,7 +1,7 @@
 ﻿const jwt = require("jsonwebtoken");
 const userStore = require("../utils/userStore");
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const authorization = req.headers.authorization;
 
   if (!authorization || !authorization.startsWith("Bearer ")) {
@@ -18,7 +18,7 @@ function authenticate(req, res, next) {
       process.env.JWT_SECRET || "local-development-secret"
     );
 
-    const user = userStore.findById(decoded.sub);
+    const user = await userStore.findById(decoded.sub);
 
     if (!user) {
       return res.status(401).json({
@@ -28,12 +28,16 @@ function authenticate(req, res, next) {
     }
 
     req.user = { id: user.id, name: user.name, email: user.email };
-    next();
-  } catch {
-    return res.status(401).json({
-      success: false,
-      message: "Invalid or expired token"
-    });
+    return next();
+  } catch (error) {
+    if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired token"
+      });
+    }
+
+    return next(error);
   }
 }
 

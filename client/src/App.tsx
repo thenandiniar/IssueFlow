@@ -54,6 +54,7 @@ function App() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [activityRevision, setActivityRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState<Page>("overview");
   const [modal, setModal] = useState<Modal>(null);
@@ -88,12 +89,7 @@ function App() {
   const refreshProjectData = useCallback(async (projectId: string) => {
     setLoading(true);
     try {
-      const [issueResult, activityResult] = await Promise.all([
-        getIssues(projectId),
-        getActivities(projectId),
-      ]);
-      setIssues(issueResult);
-      setActivities(activityResult);
+      setIssues(await getIssues(projectId));
     } catch (error) {
       setNotice(errorMessage(error));
     } finally {
@@ -142,6 +138,19 @@ function App() {
 
     void loadProjectData();
   }, [selectedProject, refreshProjectData]);
+
+  const activityProjectId = selectedProject?.id;
+  useEffect(() => {
+    if (!activityProjectId) return;
+    let active = true;
+
+    void getActivities(activityProjectId).then(
+      (items) => { if (active) setActivities(items); },
+      (error) => { if (active) setNotice(errorMessage(error)); },
+    );
+
+    return () => { active = false; };
+  }, [activityProjectId, activityRevision]);
 
   useEffect(() => {
     if (!selectedIssue) return;
@@ -267,6 +276,7 @@ function App() {
       const created = await addComment(selectedIssue.id, commentText.trim());
       setComments((current) => [...current, created]);
       setCommentText("");
+      setActivityRevision((revision) => revision + 1);
     } catch (error) {
       setNotice(errorMessage(error));
     }
@@ -310,7 +320,7 @@ function App() {
               <label className="field-label">Full name<input required value={authName} onChange={(e) => setAuthName(e.target.value)} placeholder="Your name" /></label>
             )}
             <label className="field-label">Email address<input required type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" /></label>
-            <label className="field-label">Password<input required type="password" minLength={6} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Enter your password" /></label>
+            <label className="field-label">Password<input required type="password" minLength={authMode === "register" ? 8 : 1} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Enter your password" /></label>
             {authError && <div className="error-message"><AlertCircle size={16} />{authError}</div>}
             <button className="primary-button full-button" disabled={authBusy}>{authBusy ? "Please wait..." : authMode === "login" ? "Sign in" : "Create account"} <ChevronLeft className="button-arrow" size={16} /></button>
             <p className="auth-switch">{authMode === "login" ? "New to IssueFlow?" : "Already have an account?"} <button type="button" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setAuthError(""); }}>{authMode === "login" ? "Create an account" : "Sign in"}</button></p>

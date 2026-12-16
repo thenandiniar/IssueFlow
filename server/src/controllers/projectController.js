@@ -1,4 +1,4 @@
-﻿const { randomUUID } = require("crypto");
+﻿const { randomUUID } = require("node:crypto");
 const { z } = require("zod");
 const projectStore = require("../utils/projectStore");
 
@@ -15,7 +15,7 @@ const updateSchema = z.object({
   description: z.string().trim().max(1000).optional()
 }).strict().refine(data => Object.keys(data).length > 0);
 
-function createProject(req, res) {
+async function createProject(req, res) {
   const parsed = createSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -26,43 +26,43 @@ function createProject(req, res) {
     });
   }
 
-  const duplicate = projectStore.projects.some(
-    project => project.key === parsed.data.key
-  );
+  try {
+    if (await projectStore.existsByKey(parsed.data.key)) {
+      return res.status(409).json({
+        success: false,
+        message: "Project key already exists"
+      });
+    }
 
-  if (duplicate) {
-    return res.status(409).json({
-      success: false,
-      message: "Project key already exists"
+    const now = new Date().toISOString();
+    const project = await projectStore.create({
+      id: randomUUID(),
+      ...parsed.data,
+      owner: req.user.id,
+      members: [req.user.id],
+      createdAt: now,
+      updatedAt: now
     });
+
+    return res.status(201).json({ success: true, project });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Project key already exists"
+      });
+    }
+    throw error;
   }
-
-  const project = {
-    id: randomUUID(),
-    ...parsed.data,
-    owner: req.user.id,
-    members: [req.user.id],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  };
-
-  projectStore.create(project);
-
-  return res.status(201).json({
-    success: true,
-    project
-  });
 }
 
-function listProjects(req, res) {
-  return res.status(200).json({
-    success: true,
-    projects: projectStore.findByOwner(req.user.id)
-  });
+async function listProjects(req, res) {
+  const projects = await projectStore.findByOwner(req.user.id);
+  return res.status(200).json({ success: true, projects });
 }
 
-function getProject(req, res) {
-  const project = projectStore.findById(req.params.id);
+async function getProject(req, res) {
+  const project = await projectStore.findById(req.params.id);
 
   if (!project || project.owner !== req.user.id) {
     return res.status(404).json({
@@ -74,16 +74,7 @@ function getProject(req, res) {
   return res.status(200).json({ success: true, project });
 }
 
-function updateProject(req, res) {
-  const project = projectStore.findById(req.params.id);
-
-  if (!project || project.owner !== req.user.id) {
-    return res.status(404).json({
-      success: false,
-      message: "Project not found"
-    });
-  }
-
+async function updateProject(req, res) {
   const parsed = updateSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -94,15 +85,29 @@ function updateProject(req, res) {
     });
   }
 
-  Object.assign(project, parsed.data, {
+  const existing = await projectStore.findById(req.params.id);
+
+  if (!existing || existing.owner !== req.user.id) {
+    return res.status(404).json({
+      success: false,
+      message: "Project not found"
+    });
+  }
+
+  const project = await projectStore.update(req.params.id, {
+    ...parsed.data,
     updatedAt: new Date().toISOString()
   });
+
+  if (!project) {
+    return res.status(404).json({ success: false, message: "Project not found" });
+  }
 
   return res.status(200).json({ success: true, project });
 }
 
-function deleteProject(req, res) {
-  const project = projectStore.findById(req.params.id);
+async function deleteProject(req, res) {
+  const project = await projectStore.findById(req.params.id);
 
   if (!project || project.owner !== req.user.id) {
     return res.status(404).json({
@@ -111,7 +116,7 @@ function deleteProject(req, res) {
     });
   }
 
-  projectStore.delete(project.id);
+  await projectStore.delete(project.id);
 
   return res.status(200).json({
     success: true,

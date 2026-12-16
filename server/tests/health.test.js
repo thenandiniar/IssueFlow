@@ -8,6 +8,7 @@ describe("IssueFlow API health check", () => {
     expect(response.statusCode).toBe(200);
     expect(response.body.success).toBe(true);
     expect(response.body.message).toBe("IssueFlow API is running");
+    expect(response.body.database).toBe("disconnected");
   });
 
   test("Unknown routes return 404", async () => {

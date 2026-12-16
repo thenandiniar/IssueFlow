@@ -1,7 +1,6 @@
 ﻿
-require("dotenv").config({ quiet: true });
-
 const express = require("express");
+const mongoose = require("mongoose");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
@@ -32,7 +31,7 @@ app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
     message: "IssueFlow API is running",
-    database: "Not connected yet"
+    database: mongoose.STATES[mongoose.connection.readyState] || "unknown"
   });
 });
 
@@ -52,11 +51,14 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  console.error(err.stack);
+  if (res.headersSent) return next(err);
+  const status = err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (status >= 500) console.error("API request failed:", err.name);
 
-  res.status(err.status || 500).json({
+  res.status(status).json({
     success: false,
-    message: "Internal server error"
+    message: status === 400 ? "Invalid request body"
+      : status === 413 ? "Request body too large" : "Internal server error"
   });
 });
 
